@@ -188,3 +188,17 @@ legend { font-size: 14px; font-weight: 700; padding-inline: 5px; }
 .channel-table th:nth-child(5) { width: 23%; }
 .channel-table .remove { margin-top: 0; }
 .empty-channels { color: var(--muted); font-size: 13px; margin-block: 8px; }
+
+.productivity-card { margin-bottom: 18px; }
+.productivity-card form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: end; gap: 12px; margin-top: 12px; }
+.productivity-card label { color: var(--muted); font-size: 12px; font-weight: 650; }
+.productivity-card :is(input, select), .form-row select {
+  display: block; width: 100%; margin-top: 4px; padding: 7px 8px;
+  border: 1px solid #bdc9dc; border-radius: 6px; background: #fff; color: #18243a; font: inherit; font-size: 14px;
+}
+.productivity-card button { min-height: 34px; }
+.productivity-card p:empty { display: none; }
+@media (max-width: 900px) {
+  .productivity-card form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .productivity-card button { justify-self: start; }
+}

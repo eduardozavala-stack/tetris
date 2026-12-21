@@ -1,4 +1,6 @@
 export const DAY = 1440;
+export const PROCESSES = { extraction: 'Extracción', picking: 'Picking' };
+export const DEFAULT_PALLET_WEIGHT = 0.45;
 
 export const example = {
   channels: [
@@ -26,6 +28,15 @@ export const example = {
   ],
 };
 
+export const dashboardExample = {
+  ...example,
+  tonnesPerPallet: DEFAULT_PALLET_WEIGHT,
+  orders: example.orders.map(order => ({ ...order, process: ['G', 'H'].includes(order.id) ? 'picking' : 'extraction' })),
+  shifts: example.shifts.map(({ start, end, rate }) => ({
+    start, end, tonnesPerHour: { extraction: rate * DEFAULT_PALLET_WEIGHT, picking: rate * DEFAULT_PALLET_WEIGHT },
+  })),
+};
+
 export function minutes(value) {
   if (value === '24:00') return DAY;
   if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) return NaN;
@@ -40,6 +51,13 @@ function number(value) {
 export function validate(raw) {
   const errors = {};
   const scenario = {};
+  const parallel = raw.tonnesPerPallet !== undefined;
+  if (parallel) {
+    scenario.tonnesPerPallet = number(raw.tonnesPerPallet);
+    if (!Number.isFinite(scenario.tonnesPerPallet) || scenario.tonnesPerPallet <= 0) {
+      errors.tonnesPerPallet = 'Introduce un peso mayor que cero.';
+    }
+  }
   const fail = (group, index, field, message) => {
     errors[[group, index, field].join('.')] ??= message;
   };
@@ -70,23 +88,37 @@ export function validate(raw) {
     if (!Number.isSafeInteger(quantity) || quantity < 1) {
       fail('orders', index, 'quantity', 'Introduce una cantidad entera mayor que cero.');
     }
-    return { id, quantity };
+    if (!parallel) return { id, quantity };
+    const process = row.process ?? 'extraction';
+    if (!Object.hasOwn(PROCESSES, process)) fail('orders', index, 'process', 'Selecciona un proceso.');
+    return { id, quantity, process };
   });
 
   for (const group of ['shifts', 'breaks']) {
     scenario[group] = raw[group].map((row, index) => {
       const start = minutes(row.start.trim());
       const end = minutes(row.end.trim());
-      const rate = number(row.rate);
       if (!Number.isFinite(start) || start >= DAY) fail(group, index, 'start', 'Usa una hora entre 00:00 y 23:59.');
       if (!Number.isFinite(end) || end <= start) fail(group, index, 'end', 'Indica una hora posterior al inicio, hasta las 24:00.');
       if (group === 'shifts') {
-        if (!Number.isFinite(rate) || rate <= 0) fail(group, index, 'rate', 'Introduce una productividad mayor que cero.');
         if (raw.shifts.slice(0, index).some(previous => minutes(previous.start.trim()) < end && start < minutes(previous.end.trim()))) {
           fail(group, index, 'start', 'Este tramo se solapa con otro tramo productivo.');
         }
       }
-      return { start, end, rate };
+      if (group === 'breaks') return { start, end };
+      if (!parallel) {
+        const rate = number(row.rate);
+        if (!Number.isFinite(rate) || rate <= 0) fail(group, index, 'rate', 'Introduce una productividad mayor que cero.');
+        return { start, end, rate };
+      }
+      const tonnesPerHour = Object.fromEntries(Object.keys(PROCESSES).map(process => {
+        const rate = number(row.tonnesPerHour?.[process]);
+        if (!Number.isFinite(rate) || rate < 0 || !Number.isFinite(rate / scenario.tonnesPerPallet)) {
+          fail(group, index, process, 'Introduce una productividad válida, mayor o igual a cero.');
+        }
+        return [process, rate];
+      }));
+      return { start, end, tonnesPerHour };
     });
   }
 

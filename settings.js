@@ -1,4 +1,4 @@
-import { example } from './scenario.js';
+import { dashboardExample, PROCESSES } from './scenario.js';
 import { channelRange, planChannelAssignment, planChannelCreation } from './channel-batches.js';
 
 const sections = {
@@ -9,11 +9,11 @@ const sections = {
   },
   orders: {
     title: 'Pedidos en orden de preparación', single: 'pedido',
-    fields: [['id', 'Pedido'], ['quantity', 'Paletas pendientes', 'number']], newRow: { id: '', quantity: 1 },
+    fields: [['id', 'Pedido'], ['quantity', 'Paletas pendientes', 'number'], ['process', 'Proceso', 'process']], newRow: { id: '', quantity: 1, process: 'extraction' },
   },
   shifts: {
     title: 'Tramos productivos', single: 'tramo productivo',
-    fields: [['start', 'Inicio', 'clock'], ['end', 'Fin', 'clock'], ['rate', 'Paletas por hora', 'decimal']], newRow: { start: '', end: '', rate: 6 },
+    fields: [['start', 'Inicio', 'clock'], ['end', 'Fin', 'clock']], newRow: { start: '', end: '', tonnesPerHour: { extraction: 2.7, picking: 2.7 } },
   },
   breaks: {
     title: 'Descansos', single: 'descanso',
@@ -33,6 +33,13 @@ export function escapeHtml(value) {
 function inputMarkup(group, field, type, value, index, accessibleName = '') {
   const key = `${group}.${index}.${field}`;
   const id = key.replaceAll('.', '-');
+  if (type === 'process') {
+    const options = Object.entries(PROCESSES).map(([process, label]) => (
+      `<option value="${process}"${process === (value ?? 'extraction') ? ' selected' : ''}>${label}</option>`
+    )).join('');
+    return `<select id="${id}" data-key="${key}" aria-describedby="${id}-error">${options}</select>
+      <span class="field-error" id="${id}-error"></span>`;
+  }
   const attributes = type === 'number' || type === 'decimal'
     ? `type="number" step="${type === 'decimal' ? 'any' : '1'}"`
     : type === 'clock' ? 'placeholder="HH:MM"' : type === 'channel' ? 'list="channel-options"' : '';
@@ -325,13 +332,13 @@ export function configure(dialog, scenario, onUpdate) {
       else dialog.close();
     }
     if (action === 'reset') {
-      Object.assign(scenario, structuredClone(example));
+      Object.assign(scenario, structuredClone(dashboardExample));
       selected.clear();
       showTool();
       draw();
     }
     if (action === 'add') {
-      scenario[group].push({ ...sections[group].newRow });
+      scenario[group].push(structuredClone(sections[group].newRow));
       draw();
       inputFor(`${group}.${scenario[group].length - 1}.${sections[group].fields[0][0]}`)?.focus();
     }

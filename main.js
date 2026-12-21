@@ -1,4 +1,4 @@
-import { DAY, example, validate } from './scenario.js';
+import { DAY, dashboardExample, PROCESSES, validate } from './scenario.js';
 import { remainingProduction, simulate, snapshotAt } from './simulator.js';
 import { followLocalClock, localMinute } from './local-clock.js';
 import { configure, escapeHtml as html } from './settings.js';
@@ -8,9 +8,10 @@ const states = {
   complete: 'Sin pedidos pendientes', available: 'Disponible', reserved: 'Reservado con espacio', full: 'Lleno',
 };
 const number = new Intl.NumberFormat('es', { maximumFractionDigits: 1 });
+const tonnes = new Intl.NumberFormat('es', { maximumFractionDigits: 2 });
 const results = document.getElementById('results');
 const dialog = document.getElementById('settings');
-const scenario = structuredClone(example);
+const scenario = structuredClone(dashboardExample);
 let nowTime = localMinute();
 let selectedTime = nowTime;
 let followingNow = true;
@@ -69,16 +70,16 @@ function band(item, rowIndex) {
 }
 
 function draw() {
-  const { rows, operations, blocked, prepared, blockedMinutes } = projection;
+  const { rows, processes, blocked, prepared, blockedMinutes } = projection;
   const firstBlock = blocked[0];
   const total = validScenario.channels.reduce((sum, channel) => sum + channel.capacity, 0);
   if (selectedRow >= rows.length) selectedRow = -1;
   results.innerHTML = `
     <section class="metrics" aria-label="Resumen del día">
       <article class="metric"><p>Capacidad total</p><strong>${total}<small> paletas</small></strong><span>${rows.length} canales configurados</span></article>
-      <article class="metric"><p>Preparación prevista</p><strong>${prepared}<small> paletas</small></strong><span>Al cierre de la jornada</span></article>
+      <article class="metric"><p>Preparación prevista</p><strong>${prepared}<small> paletas</small></strong><span>${tonnes.format(prepared * validScenario.tonnesPerPallet)} t al cierre</span></article>
       <article class="metric now-metric"><p>Producción restante estimada</p><strong><span id="remaining-production"></span><small> paletas</small></strong><span id="remaining-period"></span></article>
-      <article class="metric alert-metric"><p>Tiempo bloqueado</p><strong>${duration(blockedMinutes)}</strong><span>${firstBlock ? `Primer bloqueo a las ${clock(firstBlock.start, true)}` : 'Sin bloqueos durante el día'}</span></article>
+      <article class="metric alert-metric"><p>Tiempo con bloqueo</p><strong>${duration(blockedMinutes)}</strong><span>${firstBlock ? `Primer bloqueo a las ${clock(firstBlock.start, true)}` : 'Sin bloqueos durante el día'}</span></article>
       <article class="metric"><p>Espacio a las <span data-time-label></span></p><strong><span id="usable-count"></span><small> utilizables</small></strong><span id="physical-count"></span></article>
     </section>
     <section class="timeline-card" aria-labelledby="timeline-title">
@@ -95,8 +96,9 @@ function draw() {
         <div class="timeline">
           <div class="row-label axis-label">Canal</div>
           <div class="axis">${Array.from({ length: 13 }, (_, i) => `<span style="--position:${i / 12 * 100}%">${clock(i * 120)}</span>`).join('')}</div>
-          <div class="row-label"><strong>Preparación</strong><span>Estado general</span></div>
-          <div class="track">${operations.map(item => band(item, -1)).join('')}</div>
+          ${processes.map(({ id, operations }, index) => `
+            <div class="row-label"><strong>${PROCESSES[id]}</strong><span>Preparación</span></div>
+            <div class="track">${operations.map(item => band(item, -1 - index)).join('')}</div>`).join('')}
           ${rows.map((row, index) => `
             <div class="row-label"><strong>${html(row.id)}</strong><span id="occupancy-${index}"></span></div>
             <div class="track">${bandsFor(row).map(item => band(item, index)).join('')}</div>`).join('')}
@@ -115,8 +117,8 @@ function draw() {
       <section class="card blocks-card" aria-labelledby="block-title">
         <h2 id="block-title">Bloqueos previstos</h2>
         ${blocked.length ? `<ul>${blocked.map(item => `<li>
-          <button class="block-link" type="button" data-row="-1" data-time="${item.start}">
-            <span><strong>${clock(item.start, true)} – ${clock(item.end, true)}</strong><small>Pedido ${html(item.order)}</small></span>
+          <button class="block-link" type="button" data-row="${-1 - processes.findIndex(process => process.id === item.process)}" data-time="${item.start}">
+            <span><strong>${clock(item.start, true)} – ${clock(item.end, true)}</strong><small>${PROCESSES[item.process]} · Pedido ${html(item.order)}</small></span>
             <span class="duration">${duration(item.end - item.start)}</span>
           </button></li>`).join('')}</ul>` : '<p>Todos los pedidos disponen de espacio durante los tramos productivos.</p>'}
       </section>
@@ -139,8 +141,9 @@ function refreshLiveTime(time) {
   setText(marker, `Ahora ${label}`);
   marker.parentElement.style.left = `${nowTime / DAY * 100}%`;
   marker.parentElement.dataset.edge = nowTime > DAY - 120 ? 'end' : 'start';
-  setText(results.querySelector('#remaining-production'), remainingProduction(projection, nowTime));
-  setText(results.querySelector('#remaining-period'), `Desde las ${label} hasta las 24:00 · Hora local`);
+  const remaining = remainingProduction(projection, nowTime);
+  setText(results.querySelector('#remaining-production'), remaining);
+  setText(results.querySelector('#remaining-period'), `${tonnes.format(remaining * validScenario.tonnesPerPallet)} t estimadas hasta las 24:00 · Hora local`);
   if (followingNow) {
     selectedTime = nowTime;
     updateSelection();
@@ -180,13 +183,12 @@ function updateSelection() {
   const detail = results.querySelector('#detail');
   detail.setAttribute('aria-live', followingNow ? 'off' : 'polite');
   if (selectedRow < 0) {
-    const item = segmentAt(projection.operations, selectedTime);
-    const state = selectedTime === DAY ? snapshot.state : item.state;
-    const order = selectedTime === DAY ? snapshot.order : item.order;
+    const process = projection.processes[-selectedRow - 1];
+    const { state, order, prepared, usable } = snapshot.processes[process.id];
     detail.innerHTML = `<p class="detail-status"><i class="dot ${state}" aria-hidden="true"></i>
-      <strong>${state === 'blocked' ? 'Bloqueado por falta de espacio' : states[state]}</strong></p>
+      <strong>${PROCESSES[process.id]} · ${state === 'blocked' ? 'Bloqueado por falta de espacio' : states[state]}</strong></p>
       <dl><div><dt>Hora</dt><dd>${label}</dd></div><div><dt>Pedido actual</dt><dd>${html(order || '—')}</dd></div>
-      <div><dt>Paletas preparadas</dt><dd>${snapshot.prepared}</dd></div></dl>`;
+      <div><dt>Paletas preparadas</dt><dd>${prepared}</dd></div><div><dt>Posiciones utilizables</dt><dd>${usable}</dd></div></dl>`;
     return;
   }
 
@@ -232,8 +234,39 @@ results.addEventListener('click', event => {
   updateSelection();
 });
 
-document.getElementById('open-settings').addEventListener('click', () => dialog.showModal());
-configure(dialog, scenario, () => {
+const productivityForm = document.getElementById('productivity-form');
+const shiftSelect = document.getElementById('productivity-shift');
+const extractionRate = document.getElementById('extraction-rate');
+const pickingRate = document.getElementById('picking-rate');
+const palletWeight = document.getElementById('pallet-weight');
+const productivityMessage = document.getElementById('productivity-message');
+
+function selectedShift() {
+  return shiftSelect.value ? scenario.shifts[Number(shiftSelect.value)] : undefined;
+}
+
+function loadProductivityRates() {
+  const rates = selectedShift()?.tonnesPerHour;
+  extractionRate.value = rates?.extraction ?? '';
+  pickingRate.value = rates?.picking ?? '';
+  for (const input of [extractionRate, pickingRate, productivityForm.querySelector('button')]) input.disabled = !rates;
+}
+
+function syncProductivityForm() {
+  const previous = shiftSelect.value;
+  shiftSelect.replaceChildren(...scenario.shifts.map(({ start, end }, index) => (
+    new Option(`${start || '—'} – ${end || '—'}`, String(index))
+  )));
+  if (previous && Number(previous) < scenario.shifts.length) shiftSelect.value = previous;
+  if (!scenario.shifts.length) shiftSelect.append(new Option('Sin tramos', ''));
+  shiftSelect.disabled = !scenario.shifts.length;
+  palletWeight.value = scenario.tonnesPerPallet;
+  palletWeight.disabled = !scenario.shifts.length;
+  productivityMessage.textContent = scenario.shifts.length ? '' : 'Añade un tramo en Configurar escenario para definir su productividad.';
+  loadProductivityRates();
+}
+
+function renderProjection() {
   const { scenario: valid, errors } = validate(scenario);
   if (Object.keys(errors).length) {
     results.innerHTML = '<p class="card invalid">Corrige los campos indicados en la configuración para ver la proyección.</p>';
@@ -243,6 +276,34 @@ configure(dialog, scenario, () => {
     draw();
   }
   return errors;
+}
+
+shiftSelect.addEventListener('change', () => {
+  productivityMessage.textContent = '';
+  loadProductivityRates();
+});
+productivityForm.addEventListener('input', () => { productivityMessage.textContent = ''; });
+productivityForm.addEventListener('submit', event => {
+  event.preventDefault();
+  const shift = selectedShift();
+  if (!shift) return;
+  const weight = palletWeight.valueAsNumber;
+  const extraction = extractionRate.valueAsNumber;
+  const picking = pickingRate.valueAsNumber;
+  if (weight <= 0 || !Number.isFinite(extraction / weight) || !Number.isFinite(picking / weight)) {
+    productivityMessage.textContent = 'Introduce un peso positivo y productividades válidas en toneladas por hora.';
+    return;
+  }
+  scenario.tonnesPerPallet = weight;
+  shift.tonnesPerHour = { extraction, picking };
+  renderProjection();
+  productivityMessage.textContent = 'Productividad actualizada.';
+});
+
+document.getElementById('open-settings').addEventListener('click', () => dialog.showModal());
+configure(dialog, scenario, () => {
+  syncProductivityForm();
+  return renderProjection();
 });
 
 followLocalClock(refreshLiveTime);

@@ -1,4 +1,4 @@
-import { DAY } from './scenario.js';
+import { DAY, PROCESSES } from './scenario.js';
 
 const EPSILON = 1e-8;
 
@@ -22,9 +22,39 @@ function extend(intervals, next, sameState) {
   else intervals.push(next);
 }
 
-export function simulate({ channels: initial, orders, shifts, breaks, releases }) {
+function startProcess(id, orders) {
+  return { id, orders, operations: [], index: 0, remaining: orders[0]?.quantity ?? 0, progress: 0, prepared: 0 };
+}
+
+function nextOrder(process) {
+  return process.orders[process.index]?.id;
+}
+
+function placePallet(process, channels) {
+  const order = nextOrder(process);
+  const target = targetFor(channels, order);
+  if (!target) return;
+  target.order = order;
+  target.occupied++;
+  process.prepared++;
+  process.remaining--;
+  process.progress = 0;
+  if (process.remaining === 0) process.remaining = process.orders[++process.index]?.quantity ?? 0;
+}
+
+function operatingState(order, resting, rate, usable) {
+  if (resting) return 'break';
+  if (order === undefined) return 'complete';
+  if (rate === 0) return 'off';
+  return usable === 0 ? 'blocked' : 'working';
+}
+
+export function simulate({ channels: initial, orders, shifts, breaks, releases, tonnesPerPallet }) {
   const channels = initial.map(channel => ({ ...channel }));
-  const operations = [];
+  const parallel = tonnesPerPallet !== undefined;
+  const processes = parallel
+    ? Object.keys(PROCESSES).map(id => startProcess(id, orders.filter(order => (order.process ?? 'extraction') === id)))
+    : [startProcess('preparation', orders)];
   const rows = channels.map(channel => ({ id: channel.id, capacity: channel.capacity, intervals: [] }));
   const snapshots = [];
   const events = new Map([[0, []], [DAY, []]]);
@@ -38,12 +68,9 @@ export function simulate({ channels: initial, orders, shifts, breaks, releases }
   }
   const boundaries = [...events.keys()].sort((a, b) => a - b);
 
-  let orderIndex = 0;
-  let remaining = orders[0]?.quantity ?? 0;
-  let prepared = 0;
-  let progress = 0;
   let boundaryIndex = 0;
   let time = 0;
+  let blockedMinutes = 0;
 
   while (true) {
     if (time === boundaries[boundaryIndex]) {
@@ -55,28 +82,34 @@ export function simulate({ channels: initial, orders, shifts, breaks, releases }
       boundaryIndex++;
     }
 
-    if (progress >= 1 - EPSILON) {
-      const currentOrder = orders[orderIndex].id;
-      const target = targetFor(channels, currentOrder);
-      target.order = currentOrder;
-      target.occupied++;
-      prepared++;
-      remaining--;
-      progress = 0;
-      if (remaining === 0) remaining = orders[++orderIndex]?.quantity ?? 0;
+    const shift = shifts.find(item => item.start <= time && time < item.end);
+    const resting = breaks.some(pause => pause.start <= time && time < pause.end);
+    const rates = processes.map(process => {
+      if (!shift) return 0;
+      return parallel ? shift.tonnesPerHour[process.id] / tonnesPerPallet : shift.rate;
+    });
+
+    for (const [index, process] of processes.entries()) {
+      if (process.progress === 1 && (process.finishedAt === time || (!resting && rates[index] > 0))) {
+        placePallet(process, channels);
+      }
     }
 
-    const order = orders[orderIndex]?.id;
+    const processSnapshots = Object.fromEntries(processes.map((process, index) => {
+      const order = nextOrder(process);
+      const usable = order === undefined ? 0 : channels.reduce((total, channel) => total + usablePositions(channel, order), 0);
+      const state = operatingState(order, resting, rates[index], usable);
+      return [process.id, { order, usable, state, prepared: process.prepared }];
+    }));
+    const currentOrders = new Set(processes.map(nextOrder).filter(order => order !== undefined));
     const free = channels.reduce((total, channel) => total + channel.capacity - channel.occupied, 0);
-    const usable = order === undefined ? 0 : channels.reduce((total, channel) => total + usablePositions(channel, order), 0);
-    const rate = shifts.find(shift => shift.start <= time && time < shift.end)?.rate ?? 0;
-    const resting = breaks.some(pause => pause.start <= time && time < pause.end);
-    let state = 'working';
-    if (resting) state = 'break';
-    else if (order === undefined) state = 'complete';
-    else if (rate === 0) state = 'off';
-    else if (usable === 0) state = 'blocked';
-    snapshots.push({ time, free, usable, order, prepared, state });
+    const usable = channels.reduce((total, channel) => (
+      currentOrders.size && (!channel.order || currentOrders.has(channel.order))
+        ? total + channel.capacity - channel.occupied : total
+    ), 0);
+    const prepared = processes.reduce((total, process) => total + process.prepared, 0);
+    snapshots.push({ time, free, usable, prepared, order: nextOrder(processes[0]), state: processSnapshots[processes[0].id].state, processes: processSnapshots });
+
     if (time === DAY) {
       channels.forEach((channel, index) => {
         rows[index].final = {
@@ -88,25 +121,44 @@ export function simulate({ channels: initial, orders, shifts, breaks, releases }
     }
 
     const boundary = boundaries[boundaryIndex];
-    const secondsPerPallet = 3600 / rate;
-    const finish = state === 'working' ? time + ((1 - progress) * secondsPerPallet) / 60 : Infinity;
-    const end = finish < boundary - EPSILON ? finish : boundary;
-    extend(operations, { start: time, end, state, order }, (a, b) => a.state === b.state && a.order === b.order);
+    const finishes = processes.map((process, index) => (
+      processSnapshots[process.id].state === 'working'
+        ? time + ((1 - process.progress) * 60) / rates[index] : Infinity
+    ));
+    const nextFinish = Math.min(...finishes);
+    const end = nextFinish < boundary - EPSILON ? nextFinish : boundary;
+    if (Object.values(processSnapshots).some(item => item.state === 'blocked')) blockedMinutes += end - time;
+
+    for (const [index, process] of processes.entries()) {
+      const { state, order } = processSnapshots[process.id];
+      extend(process.operations, { start: time, end, state, order }, (a, b) => a.state === b.state && a.order === b.order);
+      if (state !== 'working') continue;
+      if (finishes[index] <= end + EPSILON) {
+        process.progress = 1;
+        process.finishedAt = end;
+      } else {
+        process.progress += ((end - time) / 60) * rates[index];
+      }
+    }
+
     for (const [index, channel] of channels.entries()) {
       extend(rows[index].intervals, {
         start: time, end, order: channel.order, occupied: channel.occupied,
         state: channelState(channel),
       }, (a, b) => a.order === b.order && a.occupied === b.occupied);
     }
-    if (state === 'working') {
-      progress = finish <= end + EPSILON ? 1 : progress + ((end - time) / 60) * rate;
-    }
     time = end;
   }
 
-  const blocked = operations.filter(interval => interval.state === 'blocked');
-  const blockedMinutes = blocked.reduce((total, interval) => total + interval.end - interval.start, 0);
-  return { operations, rows, snapshots, blocked, blockedMinutes, prepared };
+  const blocked = processes.flatMap(process => process.operations
+    .filter(interval => interval.state === 'blocked')
+    .map(interval => parallel ? { ...interval, process: process.id } : interval))
+    .sort((a, b) => a.start - b.start);
+  return {
+    operations: processes[0].operations,
+    processes: processes.map(({ id, operations, prepared }) => ({ id, operations, prepared })),
+    rows, snapshots, blocked, blockedMinutes, prepared: snapshots.at(-1).prepared,
+  };
 }
 
 export function snapshotAt(items, time) {
