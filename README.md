@@ -13,3 +13,14 @@ npm exec -- openspec list
 ```
 
 La configuración, las especificaciones y los cambios se guardan en `openspec/`.
+
+## Ejecutar el panel
+
+```sh
+npm ci
+npm test
+npm run build
+python3 -m http.server 3000 --directory dist
+```
+
+La compilación estática queda en `dist/` y admite rutas base como `/tetris/`. El panel usa un escenario ficticio que puedes modificar en **Configurar escenario**.
