@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101a30">
+  <title>Tetris · Capacidad del almacén</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="./" aria-label="Tetris, inicio"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Tetris</a>
+      <button class="button header-button" id="open-settings" type="button">Configurar escenario</button>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="intro">
+      <div><p class="eyebrow">Simulación operativa</p><h1>Capacidad del almacén</h1><p>Proyección de preparación y ocupación de canales durante 24 horas.</p></div>
+    </section>
+    <div id="results"></div>
+  </main>
+  <dialog id="settings" aria-labelledby="settings-title"></dialog>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
