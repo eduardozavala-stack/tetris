@@ -1,0 +1,9 @@
+{
+  "name": "tetris",
+  "version": "1.0.0",
+  "description": "Visualización de la capacidad disponible del almacén durante las 24 horas del día.",
+  "private": true,
+  "devDependencies": {
+    "@fission-ai/openspec": "2.4.1"
+  }
+}
