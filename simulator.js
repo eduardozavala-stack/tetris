@@ -101,3 +101,18 @@ export function simulate({ channels: initial, orders, shifts, breaks, releases }
   const blockedMinutes = blocked.reduce((total, interval) => total + interval.end - interval.start, 0);
   return { operations, rows, snapshots, blocked, blockedMinutes, prepared };
 }
+
+export function snapshotAt(items, time) {
+  let first = 0;
+  let last = items.length;
+  while (first < last) {
+    const middle = Math.floor((first + last) / 2);
+    if (items[middle].time <= time) first = middle + 1;
+    else last = middle;
+  }
+  return items[first - 1];
+}
+
+export function remainingProduction(projection, time) {
+  return projection.prepared - snapshotAt(projection.snapshots, time).prepared;
+}
