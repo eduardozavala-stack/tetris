@@ -20,3 +20,11 @@ test('identifica el campo de ocupación, pedido, solapamiento y retiro inválido
   const { errors } = validate(raw);
   assert.deepEqual(Object.keys(errors), ['channels.0.occupied', 'channels.1.order', 'shifts.1.start', 'releases.0.channel']);
 });
+
+test('acepta un canal vacío reservado sin confundirlo con ocupación inicial', () => {
+  const raw = structuredClone(example);
+  raw.channels[0].occupied = 0;
+  const { scenario, errors } = validate(raw);
+  assert.deepEqual(errors, {});
+  assert.deepEqual(scenario.channels[0], { id: 'Canal 01', capacity: 8, occupied: 0, order: 'A' });
+});

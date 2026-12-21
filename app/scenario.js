@@ -58,7 +58,6 @@ export function validate(raw) {
       fail('channels', index, 'occupied', 'Introduce una ocupación entre cero y el máximo del canal.');
     }
     if (occupied > 0 && !order) fail('channels', index, 'order', 'Indica el pedido del canal ocupado.');
-    if (occupied === 0 && order) fail('channels', index, 'order', 'Deja vacío el pedido si el canal está vacío.');
     return { id, capacity, occupied, order };
   });
 

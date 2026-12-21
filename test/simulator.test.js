@@ -80,3 +80,44 @@ test('un bloqueo actual deja producción prevista después de un vaciado', () =>
   assert.equal(remainingProduction(result, 615), 6);
   assert.equal(remainingProduction(result, 690), 0);
 });
+
+test('reserva aunque esté vacío y libera solo el canal vaciado a las 11:00', () => {
+  const result = project({
+    channels: [
+      { id: 'Canal 07', capacity: 8, occupied: 0, order: 'A' },
+      { id: 'Canal 08', capacity: 8, occupied: 0, order: 'A' },
+    ],
+    orders: [{ id: 'B', quantity: 2 }],
+    shifts: [{ start: '10:00', end: '13:00', rate: 6 }],
+    breaks: [],
+    releases: [{ channel: 'Canal 07', time: '11:00' }],
+  });
+  assert.equal(result.snapshots.find(snapshot => snapshot.time === 600).free, 16);
+  assert.equal(result.snapshots.find(snapshot => snapshot.time === 600).usable, 0);
+  assert.equal(result.blockedMinutes, 60);
+  assert.deepEqual(result.rows[0].intervals.slice(0, 2).map(({ start, order, occupied, state }) => (
+    { start, order, occupied, state }
+  )), [
+    { start: 0, order: 'A', occupied: 0, state: 'reserved' },
+    { start: 660, order: '', occupied: 0, state: 'available' },
+  ]);
+  assert.equal(result.rows[0].intervals.at(-1).order, 'B');
+  assert.equal(result.rows[1].intervals.at(-1).order, 'A');
+  assert.equal(remainingProduction(result, 660), 2);
+});
+
+test('la asignación salta un canal vacío ajeno cuando sí hay un canal libre', () => {
+  const result = project({
+    channels: [
+      { id: 'Canal 01', capacity: 8, occupied: 0, order: 'A' },
+      { id: 'Canal 02', capacity: 8, occupied: 0, order: '' },
+    ],
+    orders: [{ id: 'B', quantity: 1 }],
+    shifts: [{ start: '10:00', end: '12:00', rate: 6 }],
+    breaks: [],
+    releases: [],
+  });
+  assert.equal(result.rows[0].final.order, 'A');
+  assert.equal(result.rows[0].final.occupied, 0);
+  assert.equal(result.rows[1].final.order, 'B');
+});
