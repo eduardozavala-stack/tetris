@@ -121,3 +121,44 @@ test('la asignación salta un canal vacío ajeno cuando sí hay un canal libre',
   assert.equal(result.rows[0].final.occupied, 0);
   assert.equal(result.rows[1].final.order, 'B');
 });
+
+test('extracción y picking usan sus propias tasas por tramo y avanzan en paralelo', () => {
+  const result = project({
+    tonnesPerPallet: 0.45,
+    channels: [
+      { id: 'uno', capacity: 30, occupied: 0, order: 'A' },
+      { id: 'dos', capacity: 30, occupied: 0, order: 'B' },
+    ],
+    orders: [{ id: 'A', process: 'extraction', quantity: 30 }, { id: 'B', process: 'picking', quantity: 30 }],
+    shifts: [
+      { start: '10:00', end: '11:00', tonnesPerHour: { extraction: 4.5, picking: 9 } },
+      { start: '11:00', end: '12:00', tonnesPerHour: { extraction: 9, picking: 0 } },
+    ],
+    breaks: [],
+    releases: [],
+  });
+  const hour = result.snapshots.find(snapshot => snapshot.time === 660);
+  assert.equal(hour.processes.extraction.prepared, 10);
+  assert.equal(hour.processes.picking.prepared, 20);
+  assert.equal(hour.processes.picking.state, 'off');
+  assert.equal(remainingProduction(result, 660), 20);
+  assert.deepEqual(result.processes.map(process => process.prepared), [30, 20]);
+});
+
+test('resuelve la competencia simultánea por el último canal sin mezclar pedidos', () => {
+  const result = project({
+    tonnesPerPallet: 0.45,
+    channels: [{ id: 'uno', capacity: 1, occupied: 0, order: '' }],
+    orders: [{ id: 'A', process: 'extraction', quantity: 1 }, { id: 'B', process: 'picking', quantity: 1 }],
+    shifts: [{ start: '10:00', end: '12:00', tonnesPerHour: { extraction: 4.5, picking: 4.5 } }],
+    breaks: [{ start: '10:30', end: '11:00' }],
+    releases: [{ channel: 'uno', time: '10:45' }],
+  });
+  const start = result.snapshots.find(snapshot => snapshot.time === 600);
+  assert.equal(start.usable, 1);
+  assert.equal(result.rows[0].intervals.find(item => item.start === 606).order, 'A');
+  assert.equal(result.rows[0].intervals.find(item => item.start === 645).order, '');
+  assert.equal(result.rows[0].intervals.find(item => item.start === 660).order, 'B');
+  assert.equal(result.blockedMinutes, 24);
+  assert.equal(result.prepared, 2);
+});
