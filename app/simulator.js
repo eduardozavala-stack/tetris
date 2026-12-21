@@ -175,3 +175,8 @@ export function snapshotAt(items, time) {
 export function remainingProduction(projection, time) {
   return projection.prepared - snapshotAt(projection.snapshots, time).prepared;
 }
+
+export function remainingProductionByProcess(projection, time) {
+  const { processes } = snapshotAt(projection.snapshots, time);
+  return Object.fromEntries(projection.processes.map(({ id, prepared }) => [id, prepared - processes[id].prepared]));
+}

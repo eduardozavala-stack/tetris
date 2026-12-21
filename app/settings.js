@@ -11,10 +11,6 @@ const sections = {
     title: 'Pedidos en orden de preparación', single: 'pedido',
     fields: [['id', 'Pedido'], ['quantity', 'Paletas pendientes', 'number'], ['process', 'Proceso', 'process']], newRow: { id: '', quantity: 1, process: 'extraction' },
   },
-  shifts: {
-    title: 'Tramos productivos', single: 'tramo productivo',
-    fields: [['start', 'Inicio', 'clock'], ['end', 'Fin', 'clock']], newRow: { start: '', end: '', tonnesPerHour: { extraction: 2.7, picking: 2.7 } },
-  },
   breaks: {
     title: 'Descansos', single: 'descanso',
     fields: [['start', 'Inicio', 'clock'], ['end', 'Fin', 'clock']], newRow: { start: '', end: '' },

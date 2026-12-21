@@ -1,5 +1,5 @@
 import { DAY, dashboardExample, PROCESSES, validate } from './scenario.js';
-import { remainingProduction, simulate, snapshotAt } from './simulator.js';
+import { remainingProduction, remainingProductionByProcess, simulate, snapshotAt } from './simulator.js';
 import { followLocalClock, localMinute } from './local-clock.js';
 import { configure, escapeHtml as html } from './settings.js';
 
@@ -78,7 +78,13 @@ function draw() {
     <section class="metrics" aria-label="Resumen del día">
       <article class="metric"><p>Capacidad total</p><strong>${total}<small> paletas</small></strong><span>${rows.length} canales configurados</span></article>
       <article class="metric"><p>Preparación prevista</p><strong>${prepared}<small> paletas</small></strong><span>${tonnes.format(prepared * validScenario.tonnesPerPallet)} t al cierre</span></article>
-      <article class="metric now-metric"><p>Producción restante estimada</p><strong><span id="remaining-production"></span><small> paletas</small></strong><span id="remaining-period"></span></article>
+      <article class="metric now-metric">
+        <p>Producción restante estimada</p><strong><span id="remaining-production"></span><small> paletas</small></strong>
+        <span id="remaining-period"></span>
+        <dl class="remaining-breakdown" aria-label="Toneladas restantes por proceso">
+          ${processes.map(({ id }) => `<div><dt>${PROCESSES[id]}</dt><dd id="remaining-${id}"></dd></div>`).join('')}
+        </dl>
+      </article>
       <article class="metric alert-metric"><p>Tiempo con bloqueo</p><strong>${duration(blockedMinutes)}</strong><span>${firstBlock ? `Primer bloqueo a las ${clock(firstBlock.start, true)}` : 'Sin bloqueos durante el día'}</span></article>
       <article class="metric"><p>Espacio a las <span data-time-label></span></p><strong><span id="usable-count"></span><small> utilizables</small></strong><span id="physical-count"></span></article>
     </section>
@@ -143,7 +149,11 @@ function refreshLiveTime(time) {
   marker.parentElement.dataset.edge = nowTime > DAY - 120 ? 'end' : 'start';
   const remaining = remainingProduction(projection, nowTime);
   setText(results.querySelector('#remaining-production'), remaining);
-  setText(results.querySelector('#remaining-period'), `${tonnes.format(remaining * validScenario.tonnesPerPallet)} t estimadas hasta las 24:00 · Hora local`);
+  const weight = validScenario.tonnesPerPallet;
+  setText(results.querySelector('#remaining-period'), `${tonnes.format(remaining * weight)} t totales hasta las 24:00`);
+  for (const [process, pallets] of Object.entries(remainingProductionByProcess(projection, nowTime))) {
+    setText(results.querySelector(`#remaining-${process}`), `${tonnes.format(pallets * weight)} t`);
+  }
   if (followingNow) {
     selectedTime = nowTime;
     updateSelection();
@@ -235,35 +245,16 @@ results.addEventListener('click', event => {
 });
 
 const productivityForm = document.getElementById('productivity-form');
-const shiftSelect = document.getElementById('productivity-shift');
 const extractionRate = document.getElementById('extraction-rate');
 const pickingRate = document.getElementById('picking-rate');
 const palletWeight = document.getElementById('pallet-weight');
 const productivityMessage = document.getElementById('productivity-message');
 
-function selectedShift() {
-  return shiftSelect.value ? scenario.shifts[Number(shiftSelect.value)] : undefined;
-}
-
-function loadProductivityRates() {
-  const rates = selectedShift()?.tonnesPerHour;
-  extractionRate.value = rates?.extraction ?? '';
-  pickingRate.value = rates?.picking ?? '';
-  for (const input of [extractionRate, pickingRate, productivityForm.querySelector('button')]) input.disabled = !rates;
-}
-
 function syncProductivityForm() {
-  const previous = shiftSelect.value;
-  shiftSelect.replaceChildren(...scenario.shifts.map(({ start, end }, index) => (
-    new Option(`${start || '—'} – ${end || '—'}`, String(index))
-  )));
-  if (previous && Number(previous) < scenario.shifts.length) shiftSelect.value = previous;
-  if (!scenario.shifts.length) shiftSelect.append(new Option('Sin tramos', ''));
-  shiftSelect.disabled = !scenario.shifts.length;
+  extractionRate.value = scenario.tonnesPerHour.extraction;
+  pickingRate.value = scenario.tonnesPerHour.picking;
   palletWeight.value = scenario.tonnesPerPallet;
-  palletWeight.disabled = !scenario.shifts.length;
-  productivityMessage.textContent = scenario.shifts.length ? '' : 'Añade un tramo en Configurar escenario para definir su productividad.';
-  loadProductivityRates();
+  productivityMessage.textContent = '';
 }
 
 function renderProjection() {
@@ -278,15 +269,9 @@ function renderProjection() {
   return errors;
 }
 
-shiftSelect.addEventListener('change', () => {
-  productivityMessage.textContent = '';
-  loadProductivityRates();
-});
 productivityForm.addEventListener('input', () => { productivityMessage.textContent = ''; });
 productivityForm.addEventListener('submit', event => {
   event.preventDefault();
-  const shift = selectedShift();
-  if (!shift) return;
   const weight = palletWeight.valueAsNumber;
   const extraction = extractionRate.valueAsNumber;
   const picking = pickingRate.valueAsNumber;
@@ -295,7 +280,7 @@ productivityForm.addEventListener('submit', event => {
     return;
   }
   scenario.tonnesPerPallet = weight;
-  shift.tonnesPerHour = { extraction, picking };
+  scenario.tonnesPerHour = { extraction, picking };
   renderProjection();
   productivityMessage.textContent = 'Productividad actualizada.';
 });

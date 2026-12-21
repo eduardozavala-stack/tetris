@@ -42,6 +42,9 @@ h1 { margin: 4px 0 7px; font-size: clamp(29px, 4vw, 43px); letter-spacing: -.045
 .metric > span { color: var(--muted); font-size: 12px; }
 .now-metric { border-top: 2px solid #315bd4; padding-top: 14px; }
 .now-metric strong { color: #2345a4; }
+.remaining-breakdown { display: grid; gap: 3px; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+.remaining-breakdown div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.remaining-breakdown dd { margin: 0; color: #2345a4; font-size: 12px; white-space: nowrap; }
 .alert-metric { border-top: 2px solid #d74f55; padding-top: 14px; }
 .alert-metric strong { color: #a5212f; }
 .card-header { display: flex; align-items: center; justify-content: space-between; gap: 22px; padding: 19px 20px 14px; }
@@ -190,7 +193,7 @@ legend { font-size: 14px; font-weight: 700; padding-inline: 5px; }
 .empty-channels { color: var(--muted); font-size: 13px; margin-block: 8px; }
 
 .productivity-card { margin-bottom: 18px; }
-.productivity-card form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: end; gap: 12px; margin-top: 12px; }
+.productivity-card form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 12px; margin-top: 12px; }
 .productivity-card label { color: var(--muted); font-size: 12px; font-weight: 650; }
 .productivity-card :is(input, select), .form-row select {
   display: block; width: 100%; margin-top: 4px; padding: 7px 8px;

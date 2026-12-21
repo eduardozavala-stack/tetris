@@ -29,12 +29,12 @@ export const example = {
 };
 
 export const dashboardExample = {
-  ...example,
+  channels: example.channels,
+  breaks: example.breaks,
+  releases: example.releases,
   tonnesPerPallet: DEFAULT_PALLET_WEIGHT,
   orders: example.orders.map(order => ({ ...order, process: ['G', 'H'].includes(order.id) ? 'picking' : 'extraction' })),
-  shifts: example.shifts.map(({ start, end, rate }) => ({
-    start, end, tonnesPerHour: { extraction: rate * DEFAULT_PALLET_WEIGHT, picking: rate * DEFAULT_PALLET_WEIGHT },
-  })),
+  tonnesPerHour: { extraction: 2.7, picking: 2.7 },
 };
 
 export function minutes(value) {
@@ -51,7 +51,7 @@ function number(value) {
 export function validate(raw) {
   const errors = {};
   const scenario = {};
-  const parallel = raw.tonnesPerPallet !== undefined;
+  const parallel = raw.tonnesPerPallet !== undefined || raw.tonnesPerHour !== undefined;
   if (parallel) {
     scenario.tonnesPerPallet = number(raw.tonnesPerPallet);
     if (!Number.isFinite(scenario.tonnesPerPallet) || scenario.tonnesPerPallet <= 0) {
@@ -94,7 +94,24 @@ export function validate(raw) {
     return { id, quantity, process };
   });
 
+  function ratesFor(values, errorAt) {
+    return Object.fromEntries(Object.keys(PROCESSES).map(process => {
+      const rate = number(values?.[process]);
+      if (!Number.isFinite(rate) || rate < 0 || !Number.isFinite(rate / scenario.tonnesPerPallet)) {
+        errorAt(process, 'Introduce una productividad válida, mayor o igual a cero.');
+      }
+      return [process, rate];
+    }));
+  }
+
   for (const group of ['shifts', 'breaks']) {
+    if (group === 'shifts' && raw.tonnesPerHour !== undefined) {
+      const tonnesPerHour = ratesFor(raw.tonnesPerHour, (process, message) => {
+        errors[`tonnesPerHour.${process}`] = message;
+      });
+      scenario.shifts = [{ start: 0, end: DAY, tonnesPerHour }];
+      continue;
+    }
     scenario[group] = raw[group].map((row, index) => {
       const start = minutes(row.start.trim());
       const end = minutes(row.end.trim());
@@ -111,13 +128,7 @@ export function validate(raw) {
         if (!Number.isFinite(rate) || rate <= 0) fail(group, index, 'rate', 'Introduce una productividad mayor que cero.');
         return { start, end, rate };
       }
-      const tonnesPerHour = Object.fromEntries(Object.keys(PROCESSES).map(process => {
-        const rate = number(row.tonnesPerHour?.[process]);
-        if (!Number.isFinite(rate) || rate < 0 || !Number.isFinite(rate / scenario.tonnesPerPallet)) {
-          fail(group, index, process, 'Introduce una productividad válida, mayor o igual a cero.');
-        }
-        return [process, rate];
-      }));
+      const tonnesPerHour = ratesFor(row.tonnesPerHour, (process, message) => fail(group, index, process, message));
       return { start, end, tonnesPerHour };
     });
   }

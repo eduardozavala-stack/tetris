@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { example, validate } from '../app/scenario.js';
-import { remainingProduction, simulate } from '../app/simulator.js';
+import { remainingProduction, remainingProductionByProcess, simulate } from '../app/simulator.js';
 
 function project(raw) {
   const { scenario, errors } = validate(raw);
@@ -161,4 +161,21 @@ test('resuelve la competencia simultánea por el último canal sin mezclar pedid
   assert.equal(result.rows[0].intervals.find(item => item.start === 660).order, 'B');
   assert.equal(result.blockedMinutes, 24);
   assert.equal(result.prepared, 2);
+});
+
+test('la tasa diaria funciona sin tramos y el pronóstico separa los dos procesos', () => {
+  const result = project({
+    tonnesPerPallet: 0.45,
+    tonnesPerHour: { extraction: 4.5, picking: 9 },
+    channels: [
+      { id: 'uno', capacity: 20, occupied: 0, order: 'A' },
+      { id: 'dos', capacity: 20, occupied: 0, order: 'B' },
+    ],
+    orders: [{ id: 'A', process: 'extraction', quantity: 20 }, { id: 'B', process: 'picking', quantity: 20 }],
+    breaks: [{ start: '00:00', end: '10:00' }, { start: '11:00', end: '24:00' }],
+    releases: [],
+  });
+  assert.deepEqual(remainingProductionByProcess(result, 630), { extraction: 5, picking: 10 });
+  assert.equal(remainingProduction(result, 630), 15);
+  assert.deepEqual(remainingProductionByProcess(result, 660), { extraction: 0, picking: 0 });
 });
