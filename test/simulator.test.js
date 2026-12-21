@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { example, validate } from '../app/scenario.js';
-import { simulate } from '../app/simulator.js';
+import { remainingProduction, simulate } from '../app/simulator.js';
 
 function project(raw) {
   const { scenario, errors } = validate(raw);
@@ -59,4 +59,24 @@ test('conserva avance de una paleta al pasar de trabajo a descanso', () => {
   });
   assert.equal(result.rows[0].intervals.at(-1).start, 516);
   assert.equal(result.prepared, 1);
+});
+
+test('la proyección restante descuenta una paleta justo al terminarse', () => {
+  const result = project(example);
+  assert.equal(remainingProduction(result, 489.99), 42);
+  assert.equal(remainingProduction(result, 490), 41);
+  assert.equal(remainingProduction(result, 1440), 0);
+});
+
+test('un bloqueo actual deja producción prevista después de un vaciado', () => {
+  const result = project({
+    channels: [{ id: 'único', capacity: 8, occupied: 5, order: 'A' }],
+    orders: [{ id: 'B', quantity: 6 }],
+    shifts: [{ start: '10:00', end: '12:00', rate: 6 }],
+    breaks: [],
+    releases: [{ channel: 'único', time: '10:30' }],
+  });
+  assert.equal(result.blockedMinutes, 30);
+  assert.equal(remainingProduction(result, 615), 6);
+  assert.equal(remainingProduction(result, 690), 0);
 });
