@@ -2,9 +2,18 @@ import { DAY } from './scenario.js';
 
 const EPSILON = 1e-8;
 
+function usablePositions(channel, order) {
+  return channel.order && channel.order !== order ? 0 : channel.capacity - channel.occupied;
+}
+
 function targetFor(channels, order) {
-  return channels.find(channel => channel.order === order && channel.occupied < channel.capacity)
-    ?? channels.find(channel => channel.occupied === 0);
+  return channels.find(channel => channel.order === order && usablePositions(channel, order) > 0)
+    ?? channels.find(channel => usablePositions(channel, order) > 0);
+}
+
+function channelState(channel) {
+  if (!channel.order) return 'available';
+  return channel.occupied === channel.capacity ? 'full' : 'reserved';
 }
 
 function extend(intervals, next, sameState) {
@@ -59,9 +68,7 @@ export function simulate({ channels: initial, orders, shifts, breaks, releases }
 
     const order = orders[orderIndex]?.id;
     const free = channels.reduce((total, channel) => total + channel.capacity - channel.occupied, 0);
-    const usable = order === undefined ? 0 : channels.reduce((total, channel) => (
-      channel.order && channel.order !== order ? total : total + channel.capacity - channel.occupied
-    ), 0);
+    const usable = order === undefined ? 0 : channels.reduce((total, channel) => total + usablePositions(channel, order), 0);
     const rate = shifts.find(shift => shift.start <= time && time < shift.end)?.rate ?? 0;
     const resting = breaks.some(pause => pause.start <= time && time < pause.end);
     let state = 'working';
@@ -74,7 +81,7 @@ export function simulate({ channels: initial, orders, shifts, breaks, releases }
       channels.forEach((channel, index) => {
         rows[index].final = {
           start: DAY, end: DAY, occupied: channel.occupied, order: channel.order,
-          state: channel.occupied === 0 ? 'available' : channel.occupied === channel.capacity ? 'full' : 'reserved',
+          state: channelState(channel),
         };
       });
       break;
@@ -88,7 +95,7 @@ export function simulate({ channels: initial, orders, shifts, breaks, releases }
     for (const [index, channel] of channels.entries()) {
       extend(rows[index].intervals, {
         start: time, end, order: channel.order, occupied: channel.occupied,
-        state: channel.occupied === 0 ? 'available' : channel.occupied === channel.capacity ? 'full' : 'reserved',
+        state: channelState(channel),
       }, (a, b) => a.order === b.order && a.occupied === b.occupied);
     }
     if (state === 'working') {
